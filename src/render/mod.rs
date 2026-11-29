@@ -2621,6 +2621,7 @@ pub(crate) fn report_ready_state(
 pub(crate) fn extract_effects(
     mut commands: Commands,
     effects: Extract<Res<Assets<EffectAsset>>>,
+    mut layouts: Local<HashMap<AssetId<EffectAsset>, ParticleLayout>>,
     default_mesh: Extract<Res<DefaultMesh>>,
     // Main world effects to extract
     q_effects: Extract<
@@ -2647,6 +2648,9 @@ pub(crate) fn extract_effects(
     #[cfg(feature = "trace")]
     let _span = bevy::log::info_span!("extract_effects").entered();
     trace!("extract_effects()");
+    if effects.is_changed() {
+        layouts.clear();
+    }
 
     // Loop over all existing effects to extract them
     trace!("Extracting {} effects...", q_effects.iter().len());
@@ -2743,7 +2747,10 @@ pub(crate) fn extract_effects(
         );
         let new_extracted_effect = ExtractedEffect {
             handle: compiled_effect.asset.clone(),
-            particle_layout: asset.particle_layout().clone(),
+            particle_layout: layouts
+                .entry(compiled_effect.asset.id())
+                .or_insert_with(|| asset.particle_layout())
+                .clone(),
             capacity: asset.capacity(),
             layout_flags,
             texture_layout,
@@ -7996,6 +8003,66 @@ mod tests {
     fn layout_flags() {
         let flags = LayoutFlags::default();
         assert_eq!(flags, LayoutFlags::NONE);
+    }
+
+    #[test]
+    fn extracted_layout_reflects_same_handle_asset_replacement() {
+        use crate::{EffectShaders, Module, SetAttributeModifier, SpawnerSettings};
+
+        let spawner = SpawnerSettings::once(1.0.into());
+        let make_asset = |with_age| {
+            let mut module = Module::default();
+            let position = module.lit(Vec3::ZERO);
+            let age = module.lit(0.0);
+            let asset = EffectAsset::new(64, spawner, module)
+                .init(SetAttributeModifier::new(Attribute::POSITION, position));
+            if with_age {
+                asset.init(SetAttributeModifier::new(Attribute::AGE, age))
+            } else {
+                asset
+            }
+        };
+
+        let mut render_world = World::new();
+        let render_entity = render_world.spawn_empty().id();
+        let mut main_world = MainWorld::default();
+        main_world.insert_resource(DefaultMesh(Handle::default()));
+        main_world.init_resource::<Assets<EffectAsset>>();
+        let asset = main_world
+            .resource_mut::<Assets<EffectAsset>>()
+            .add(make_asset(false));
+        main_world.spawn((
+            RenderEntity::from(render_entity),
+            EffectSpawner::new(&spawner),
+            CompiledParticleEffect {
+                asset: asset.clone(),
+                effect_shader: Some(EffectShaders::default()),
+                ..default()
+            },
+            GlobalTransform::IDENTITY,
+        ));
+        render_world.insert_resource(main_world);
+        let mut schedule = bevy::ecs::schedule::Schedule::default();
+        schedule.add_systems(extract_effects);
+        schedule.run(&mut render_world);
+        assert!(!render_world
+            .get::<ExtractedEffect>(render_entity)
+            .unwrap()
+            .particle_layout
+            .contains(Attribute::AGE));
+
+        let mut main_world = render_world.resource_mut::<MainWorld>();
+        main_world.increment_change_tick();
+        main_world
+            .resource_mut::<Assets<EffectAsset>>()
+            .insert(asset.id(), make_asset(true))
+            .unwrap();
+        schedule.run(&mut render_world);
+        assert!(render_world
+            .get::<ExtractedEffect>(render_entity)
+            .unwrap()
+            .particle_layout
+            .contains(Attribute::AGE));
     }
 
     #[test]
