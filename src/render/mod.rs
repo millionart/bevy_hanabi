@@ -8162,3 +8162,5 @@ mod tests {
         buffer_ops.end_frame(&device, &render_queue);
     }
 }
+
+pub(crate) mod particle_readback;

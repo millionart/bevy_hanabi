@@ -218,7 +218,10 @@ pub use graph::*;
 pub use modifier::*;
 pub use plugin::{EffectSystems, HanabiPlugin};
 pub use properties::*;
-pub use render::{DebugSettings, LayoutFlags, ShaderCache};
+pub use render::{
+    particle_readback::{ParticleCounters, ParticleReadback, ParticleReadbackView, ParticleSlot, ParticleSlotLayout},
+    DebugSettings, LayoutFlags, ShaderCache,
+};
 pub use spawn::{tick_spawners, CpuValue, EffectSpawner, Random, SpawnerSettings};
 pub use time::{EffectSimulation, EffectSimulationTime};
 use wgpu::{
